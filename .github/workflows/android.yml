@@ -16,7 +16,7 @@ jobs:
         with:
           gradle-version: 8.14.3
       - name: Build debug APK
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: interview-masterclass-apk
