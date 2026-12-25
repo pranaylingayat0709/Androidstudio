@@ -24,6 +24,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.OutputStream;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
 
@@ -96,6 +97,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(INJECT, null);
+                deliverQuestion(getIntent());
             }
         });
 
@@ -144,6 +146,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Tapping the daily-question notification: the page opens that question.
+    private void deliverQuestion(Intent intent) {
+        if (intent == null || web == null) return;
+        String q = intent.getStringExtra("q");
+        if (q == null) return;
+        intent.removeExtra("q");
+        String js = "window.__qotd=" + JSONObject.quote(q) + ";if(window.qotd)window.qotd(window.__qotd);";
+        web.evaluateJavascript(js, null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        deliverQuestion(intent);
+    }
+
     private void openExternal(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
@@ -162,11 +181,14 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (customView != null) {
             web.getWebChromeClient().onHideCustomView();
-        } else if (web.canGoBack()) {
-            web.goBack();
-        } else {
-            super.onBackPressed();
+            return;
         }
+        // Ask the page first: it closes an open dialog or leaves the book, and answers true when it did.
+        web.evaluateJavascript("(function(){try{return window.imBack?window.imBack():false}catch(e){return false}})()", value -> {
+            if (!"true".equals(value)) {
+                if (web.canGoBack()) web.goBack(); else finish();
+            }
+        });
     }
 
     @Override
@@ -189,6 +211,27 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface
+        public void setReminder(boolean enabled, int hour, int minute, String listJson) {
+            Reminder.save(MainActivity.this, enabled, hour, minute, listJson);
+            if (enabled && Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 11));
+            }
+        }
+
+        @JavascriptInterface
+        public String takeKnown() {
+            return Reminder.takeKnown(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String reminderState() {
+            android.content.SharedPreferences p = Reminder.prefs(MainActivity.this);
+            return "{\"enabled\":" + p.getBoolean("enabled", false) + ",\"h\":" + p.getInt("h", 8) + ",\"m\":" + p.getInt("m", 0) + "}";
+        }
+
         @JavascriptInterface
         public void save(String name, String mime, String base64) {
             try {
